@@ -443,7 +443,7 @@ def create_frag_env_cloth(frag: AssetFragment, frag_obj: Object, drawable_obj: O
     if not cloths:
         return None
 
-    from ..ydr.cloth import ClothAttr, mesh_add_cloth_attribute
+    from ..ydr.cloth import ClothAttr, mesh_add_cloth_attribute, mesh_set_cloth_edge_compression
 
     cloth = cloths[0]  # game only supports a single environment cloth per fragment
     if not cloth.drawable:
@@ -531,6 +531,13 @@ def create_frag_env_cloth(frag: AssetFragment, frag_obj: Object, drawable_obj: O
             mv1 = int(cloth_to_mesh_map[v1])
             mesh.edges[next_edge].vertices = mv0, mv1
             next_edge += 1
+
+    # Edge compression, after all edges exist
+    mesh_set_cloth_edge_compression(
+        mesh,
+        list(cloth.controller.cloth_high.edges or []) + custom_edges,
+        mesh_to_cloth_map,
+    )
 
     # Debug code to visualize the verlet cloth edges.
     # debug_edges = [e for e in (cloth.controller.cloth_high.edges or []) if e.vertex0 != e.vertex1]

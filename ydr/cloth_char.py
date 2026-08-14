@@ -40,8 +40,10 @@ from ..ybn.ybnexport import create_bound_composite_asset
 from ..iecontext import export_context
 from .cloth import (
     mesh_get_cloth_attribute_values,
+    mesh_get_cloth_edge_compression_map,
     mesh_has_cloth_attribute,
     mesh_add_cloth_attribute,
+    mesh_set_cloth_edge_compression,
     ClothAttr,
 )
 from .cloth_diagnostics import (
@@ -247,15 +249,18 @@ def cloth_char_export(
             "attribute is not supported in character cloth and will be ignored! Only fragment cloth support it."
         )
 
+    edge_compression = mesh_get_cloth_edge_compression_map(cloth_mesh)
+
     def _create_verlet_edge(mesh_v0: int, mesh_v1: int) -> VerletClothEdge:
         vertex0 = mesh_to_cloth_vertex_map[mesh_v0]
         vertex1 = mesh_to_cloth_vertex_map[mesh_v1]
+        edge_key = (mesh_v0, mesh_v1) if mesh_v0 < mesh_v1 else (mesh_v1, mesh_v0)
         return VerletClothEdge(
             vertex0=vertex0,
             vertex1=vertex1,
             length_sqr=Vector(vertices[vertex0] - vertices[vertex1]).length_squared,
             weight0=0.0 if pinned[mesh_v0] else 1.0 if pinned[mesh_v1] else 0.5,
-            compression_weight=0.25,
+            compression_weight=edge_compression.get(edge_key, ClothAttr.EDGE_COMPRESSION.default_value),
         )
 
     indices = [None] * (len(triangles) * 3)
@@ -614,6 +619,9 @@ def cloth_char_import_mesh(cloth: CharacterCloth, drawable_obj: Object, armature
             v1 = custom_edge.vertex1
             mesh.edges[next_edge].vertices = v0, v1
             next_edge += 1
+
+    # Edge compression, after all edges exist. Mesh and cloth vertex indices are the same here
+    mesh_set_cloth_edge_compression(mesh, list(cloth.controller.cloth_high.edges or []) + custom_edges)
 
     bones = armature_obj.data.bones
 

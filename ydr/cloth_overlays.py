@@ -49,7 +49,8 @@ class ClothOverlaysDrawHandler:
             not wm.sz_ui_cloth_inflation_scale_visualize and
             not wm.sz_ui_cloth_pinned_visualize and
             not wm.sz_ui_cloth_pin_radius_visualize and
-            not wm.sz_ui_cloth_force_transform_visualize
+            not wm.sz_ui_cloth_force_transform_visualize and
+            not wm.sz_ui_cloth_edge_compression_visualize
         ):
             return False
 
@@ -79,6 +80,10 @@ class ClothOverlaysDrawHandler:
 
         if attrs:
             self.draw_attribute_values(obj, attrs)
+
+        # Drawn separately from the vertex attributes above, values are placed at the edge midpoints instead
+        if wm.sz_ui_cloth_edge_compression_visualize:
+            self.draw_edge_attribute_values(obj, ClothAttr.EDGE_COMPRESSION)
 
     def draw_geometry(self):
         context = bpy.context
@@ -159,6 +164,50 @@ class ClothOverlaysDrawHandler:
             for v in mesh.vertices:
                 attr_values = [all_attr_values[i][v.index] for i, attr in enumerate(attrs)]
                 _draw_vertex_attributes(v.co, attr_values)
+
+        blf.disable(font_id, blf.SHADOW)
+
+    def draw_edge_attribute_values(self, cloth_obj: Object, attr: ClothAttr):
+        context = bpy.context
+        region = context.region
+        rv3d = context.region_data
+        mesh = cloth_obj.data
+
+        font_id = 0
+        blf.size(font_id, 11)
+        blf.color(font_id, 1.0, 1.0, 1.0, 1.0)
+        blf.enable(font_id, blf.SHADOW)
+        blf.shadow(font_id, 3, 0.0, 0.0, 0.0, 1.0)
+        blf.shadow_offset(font_id, 2, -2)
+
+        matrix_world = cloth_obj.matrix_world
+
+        def _draw_edge_attribute(midpoint: Vector, attr_value: float):
+            from bpy_extras.view3d_utils import location_3d_to_region_2d
+            pos = matrix_world @ midpoint
+            pos = location_3d_to_region_2d(region, rv3d, pos)
+            if pos:
+                attr_str = f"{attr_value:.2g}"
+                w, h = blf.dimensions(font_id, attr_str)
+                attr_pos = pos - Vector((w * 0.5, h * 0.5))
+                blf.position(font_id, attr_pos.x, attr_pos.y, 0.0)
+                blf.draw(font_id, attr_str)
+
+        if cloth_obj.mode == "EDIT":
+            edit_mesh = bmesh.from_edit_mesh(mesh)
+            try:
+                attr_layer = edit_mesh.edges.layers.float.get(attr, None)
+                for e in edit_mesh.edges:
+                    attr_value = attr.default_value if attr_layer is None else e[attr_layer]
+                    _draw_edge_attribute((e.verts[0].co + e.verts[1].co) * 0.5, attr_value)
+            finally:
+                edit_mesh.free()
+        else:
+            attr_values = mesh_get_cloth_attribute_values(mesh, attr)
+            for e in mesh.edges:
+                v0, v1 = e.vertices
+                midpoint = (mesh.vertices[v0].co + mesh.vertices[v1].co) * 0.5
+                _draw_edge_attribute(midpoint, attr_values[e.index])
 
         blf.disable(font_id, blf.SHADOW)
 

@@ -16,6 +16,7 @@ class ClothAttr(str, Enum):
     INFLATION_SCALE = ".cloth.inflation_scale"
     FORCE_TRANSFORM = ".cloth.force_transform"
     PIN_RADIUS = ".cloth.pin_radius"
+    EDGE_COMPRESSION = ".cloth.edge_compression"
 
     @property
     def type(self):
@@ -28,7 +29,8 @@ class ClothAttr(str, Enum):
                 return "INT"
             case (
                 ClothAttr.VERTEX_WEIGHT |
-                ClothAttr.INFLATION_SCALE
+                ClothAttr.INFLATION_SCALE |
+                ClothAttr.EDGE_COMPRESSION
             ):
                 return "FLOAT"
             case ClothAttr.PIN_RADIUS:
@@ -48,6 +50,8 @@ class ClothAttr(str, Enum):
                 ClothAttr.FORCE_TRANSFORM
             ):
                 return "POINT"
+            case ClothAttr.EDGE_COMPRESSION:
+                return "EDGE"
             case _:
                 assert False, f"Domain not set for cloth attribute '{self}'"
 
@@ -65,6 +69,10 @@ class ClothAttr(str, Enum):
                 return 0.002025
             case ClothAttr.INFLATION_SCALE:
                 return 0.0
+            case ClothAttr.EDGE_COMPRESSION:
+                # Same value that was hardcoded before this attribute existed, so meshes without the attribute
+                # keep exporting exactly as they did
+                return 0.25
             case _:
                 assert False, f"Default value not set for cloth attribute '{self}'"
 
@@ -81,6 +89,8 @@ class ClothAttr(str, Enum):
                 return "Inflation Scale"
             case ClothAttr.FORCE_TRANSFORM:
                 return "Force Transform"
+            case ClothAttr.EDGE_COMPRESSION:
+                return "Edge Compression"
             case _:
                 assert False, f"Label not set for cloth attribute '{self}'"
 
@@ -99,6 +109,11 @@ class ClothAttr(str, Enum):
                 return (
                     "Apply a transform to the force vector at this vertex. "
                     "0 = no transform, 1 = rotate right, 2 = rotate left"
+                )
+            case ClothAttr.EDGE_COMPRESSION:
+                return (
+                    "How much the edge resists being squashed shorter than its rest length. "
+                    "0 = folds freely, 1 = rigid"
                 )
             case _:
                 assert False, f"Description not set for cloth attribute '{self}'"
@@ -132,6 +147,62 @@ def mesh_get_cloth_attribute_values(mesh: Mesh, attr: ClothAttr) -> np.ndarray:
             mesh_attr.data.foreach_get("value", values)
 
     return values
+
+
+def mesh_get_cloth_edge_compression_map(mesh: Mesh) -> dict[tuple[int, int], float]:
+    """Map of ``(lower_vertex_index, higher_vertex_index)`` to its edge compression weight.
+
+    Built once per export so looking up the weight of an edge is O(1). The verlet edges are reordered and padded when
+    exported (see ``_cloth_sort_verlet_edges``), so they can only be matched back to mesh edges by vertex pair, never
+    by index.
+    """
+    values = mesh_get_cloth_attribute_values(mesh, ClothAttr.EDGE_COMPRESSION)
+    compression_map = {}
+    for edge in mesh.edges:
+        v0, v1 = edge.vertices
+        key = (v0, v1) if v0 < v1 else (v1, v0)
+        compression_map[key] = float(values[edge.index])
+
+    return compression_map
+
+
+def mesh_set_cloth_edge_compression(
+    mesh: Mesh,
+    cloth_edges: list,
+    mesh_vert_to_cloth_vert: Optional[np.ndarray] = None,
+):
+    """Import the compression weights of ``cloth_edges`` onto the mesh edge compression attribute.
+
+    Must be called only after every edge exists in the mesh, including the loose custom edges, so the attribute is
+    allocated with the final edge count.
+
+    ``mesh_vert_to_cloth_vert`` maps mesh vertex indices to cloth vertex indices; pass ``None`` when both use the same
+    indices. Degenerate edges (both ends on the same vertex) are the padding added by the exporter and are skipped.
+    """
+    compression_by_cloth_edge = {}
+    for cloth_edge in cloth_edges:
+        v0, v1 = cloth_edge.vertex0, cloth_edge.vertex1
+        if v0 == v1:
+            continue
+
+        key = (v0, v1) if v0 < v1 else (v1, v0)
+        compression_by_cloth_edge[key] = cloth_edge.compression_weight
+
+    if not compression_by_cloth_edge:
+        return
+
+    mesh_attr = mesh_add_cloth_attribute(mesh, ClothAttr.EDGE_COMPRESSION)
+    values = np.full(len(mesh.edges), ClothAttr.EDGE_COMPRESSION.default_value, dtype=np.float32)
+    for edge in mesh.edges:
+        mv0, mv1 = edge.vertices
+        cv0 = mv0 if mesh_vert_to_cloth_vert is None else mesh_vert_to_cloth_vert[mv0]
+        cv1 = mv1 if mesh_vert_to_cloth_vert is None else mesh_vert_to_cloth_vert[mv1]
+        key = (cv0, cv1) if cv0 < cv1 else (cv1, cv0)
+        compression = compression_by_cloth_edge.get(key, None)
+        if compression is not None:
+            values[edge.index] = compression
+
+    mesh_attr.data.foreach_set("value", values)
 
 
 def is_cloth_mesh_object(mesh_obj: Optional[Object]) -> bool:
