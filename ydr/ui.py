@@ -166,6 +166,7 @@ class SOLLUMZ_PT_CHAR_CLOTH_PANEL(bpy.types.Panel):
         col.active = has_cloth
         col.prop(cloth_props, "weight")
         col.prop(cloth_props, "num_pin_radius_sets")
+        col.prop(cloth_props, "binding_distance")
         # These properties seem to be overwritten at runtime, so they won't have any effect
         # col.prop(cloth_props, "pin_radius_scale")
         # col.prop(cloth_props, "pin_radius_threshold")

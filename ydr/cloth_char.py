@@ -415,12 +415,14 @@ def cloth_char_get_mesh_to_cloth_bindings(
     cloth: CharacterCloth,
     mesh_binded_verts: NDArray[np.float32],
     mesh_binded_verts_normals: NDArray[np.float32],
+    max_distance: float | None = None,
 ) -> tuple[NDArray[np.float32], NDArray[np.uint32], list[ClothDiagMeshBindingError]]:
     cloth_vertices = cloth.controller.vertices
     cloth_indices = cloth.controller.indices
 
-    # Max distance from mesh vertex to cloth triangle to be considered
-    MAX_DISTANCE_THRESHOLD = 0.05
+    # Max distance from mesh vertex to cloth triangle to be considered. Comes from the drawable's cloth properties;
+    # the default matches the value that was hardcoded here before it was configurable
+    MAX_DISTANCE_THRESHOLD = 0.05 if max_distance is None else max_distance
 
     errors = []
 
