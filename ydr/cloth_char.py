@@ -29,6 +29,7 @@ from ..shared.geometry import (
     tris_normals,
     tris_areas,
     tris_areas_from_verts,
+    closest_point_on_tris_barycentric,
     distance_signed_point_to_planes,
 )
 from ..sollumz_properties import (
@@ -488,21 +489,46 @@ def cloth_char_get_mesh_to_cloth_bindings(
         condition_distance = np.abs(distance_to_tris) <= MAX_DISTANCE_THRESHOLD
         valid_tris_mask = condition_projection & condition_distance
         valid_tris_indices = np.where(valid_tris_mask)[0]
-        if not valid_tris_mask.any():
-            errors.append(ClothDiagMeshBindingError(
-                Vector(mesh_vert),
-                error_projection=not condition_projection.any(),
-                error_distance=not condition_distance.any(),
-                error_multiple_matches=False,
-            ))
-            continue
+        if valid_tris_mask.any():
+            # Find the triangle to bind this vertex to, the valid triangle with the least error
+            bind_tri_index = valid_tris_indices[np.argmin(err_to_tris[valid_tris_mask])]
+            w0, w1, w2 = tris_w0[bind_tri_index], tris_w1[bind_tri_index], tris_w2[bind_tri_index]
+            # The leeway lets the sum go over 1. The shader applies the weights to absolute positions, so without
+            # normalizing them each 1% of excess would push a vertex 1% further away from the origin of the ped
+            w_sum = w0 + w1 + w2
+            w0, w1, w2 = w0 / w_sum, w1 / w_sum, w2 / w_sum
+            d = distance_to_tris[bind_tri_index]
+        else:
+            # The vertex projects outside every nearby triangle. This happens just past the border of the cloth and
+            # over the outside of a fold, so bind to the closest point of the closest triangle instead
+            closest_weights = closest_point_on_tris_barycentric(
+                mesh_vert, this_cloth_tris_v0, this_cloth_tris_v1, cloth_tris_v2
+            )
+            closest_points = (
+                this_cloth_tris_v0 * closest_weights[:, 0:1] +
+                this_cloth_tris_v1 * closest_weights[:, 1:2] +
+                cloth_tris_v2 * closest_weights[:, 2:3]
+            )
+            closest_offsets = mesh_vert - closest_points
+            closest_distances = np.linalg.norm(closest_offsets, axis=1)
+            # Only the offset along the normal can be stored. Triangles sharing an edge or vertex are all equally close,
+            # so prefer the one that loses the least
+            normal_offsets = np.sum(closest_offsets * this_cloth_tris_normals, axis=1)
+            lost_offsets = np.linalg.norm(closest_offsets - this_cloth_tris_normals * normal_offsets[:, np.newaxis], axis=1)
+            bind_tri_index = np.argmin(closest_distances + lost_offsets)
+            w0, w1, w2 = closest_weights[bind_tri_index]
+            d = normal_offsets[bind_tri_index]
 
-        # Find the triangle to bind this vertex to, the valid triangle with the least error
-        bind_tri_index = valid_tris_indices[np.argmin(err_to_tris[valid_tris_mask])]
+            if closest_distances[bind_tri_index] > MAX_DISTANCE_THRESHOLD:
+                # Too far away to follow the cloth properly. Still bound, so its weights are never left uninitialized
+                errors.append(ClothDiagMeshBindingError(
+                    Vector(mesh_vert),
+                    error_projection=not condition_projection.any(),
+                    error_distance=not condition_distance.any(),
+                    error_multiple_matches=False,
+                ))
 
         b0, b1, b2 = cloth_tris[bind_tri_index]
-        w0, w1, w2 = tris_w0[bind_tri_index], tris_w1[bind_tri_index], tris_w2[bind_tri_index]
-        d = distance_to_tris[bind_tri_index]
 
         if mesh_vert_facing_inside:
             # Flip winding order
@@ -531,7 +557,9 @@ def cloth_char_export_dictionary(dwd_obj: Object) -> AssetClothDictionary | None
             continue
 
         with cloth_export_context().enter_drawable_context(drawable_obj):
-            cloth = cloth_char_export(dwd_obj, drawable_obj, remove_number_suffix(dwd_obj.name))
+            # The controller name is a fixed 32 characters field, too short for the dictionary name of most addon
+            # clothing. The game files have the drawable name here
+            cloth = cloth_char_export(dwd_obj, drawable_obj, remove_number_suffix(drawable_obj.name))
 
         if cloth is None:
             continue

@@ -700,3 +700,44 @@ def kdtree_merge_leaves(tree: KDTree, points: NDArray, max_points_in_leaf: int) 
 
     new_root, _ = _merge(tree.root)
     return KDTree(new_root)
+
+
+def closest_point_on_tris_barycentric(
+    point: NDArray[np.float32],
+    v0: NDArray[np.float32],
+    v1: NDArray[np.float32],
+    v2: NDArray[np.float32],
+) -> NDArray[np.float32]:
+    """Barycentric coordinates of the point of each triangle that is closest to ``point``. Always within the triangle."""
+    def _dot(a, b):
+        return np.sum(a * b, axis=1)
+
+    def _safe_divide(a, b):
+        return np.divide(a, b, out=np.zeros_like(a), where=np.abs(b) > 1e-20)
+
+    # Closest point on each of the edges
+    candidates = []
+    for start, end, start_idx, end_idx in ((v0, v1, 0, 1), (v1, v2, 1, 2), (v2, v0, 2, 0)):
+        edge = end - start
+        t = np.clip(_safe_divide(_dot(point - start, edge), _dot(edge, edge)), 0.0, 1.0)
+        weights = np.zeros((len(v0), 3), dtype=t.dtype)
+        weights[:, start_idx] = 1.0 - t
+        weights[:, end_idx] = t
+        candidates.append(weights)
+
+    # Projection on the plane, where it falls inside the triangle
+    e0, e1, to_point = v1 - v0, v2 - v0, point - v0
+    d00, d01, d11 = _dot(e0, e0), _dot(e0, e1), _dot(e1, e1)
+    d20, d21 = _dot(to_point, e0), _dot(to_point, e1)
+    denom = d00 * d11 - d01 * d01
+    w1 = _safe_divide(d11 * d20 - d01 * d21, denom)
+    w2 = _safe_divide(d00 * d21 - d01 * d20, denom)
+    projection = np.stack((1.0 - w1 - w2, w1, w2), axis=1)
+    inside = (projection >= 0.0).all(axis=1) & (np.abs(denom) > 1e-20)
+
+    candidates = np.stack(candidates)
+    points = candidates[..., 0:1] * v0 + candidates[..., 1:2] * v1 + candidates[..., 2:3] * v2
+    closest = np.argmin(np.linalg.norm(points - point, axis=2), axis=0)
+    result = candidates[closest, np.arange(len(v0))]
+    result[inside] = projection[inside]
+    return result
