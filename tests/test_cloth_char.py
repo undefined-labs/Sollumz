@@ -20,12 +20,19 @@ def bind(verts, normals, max_distance=None):
     )
 
 
+def decode_normals(indices):
+    """Vertex normals as calculated by the cloth vertex shaders."""
+    cloth_verts = np.array(FOLD_VERTS)
+    a, b, c = cloth_verts[indices[:, 1]], cloth_verts[indices[:, 0]], cloth_verts[indices[:, 3]]
+    normals = np.cross(c - b, a - b)
+    return normals / np.linalg.norm(normals, axis=1, keepdims=True)
+
+
 def decode(weights, indices):
     """Vertex positions as calculated by the cloth vertex shaders."""
     cloth_verts = np.array(FOLD_VERTS)
     a, b, c = cloth_verts[indices[:, 1]], cloth_verts[indices[:, 0]], cloth_verts[indices[:, 3]]
-    normals = np.cross(c - b, a - b)
-    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    normals = decode_normals(indices)
     return a * weights[:, 0:1] + b * weights[:, 1:2] + c * weights[:, 2:3] - normals * (weights[:, 3:4] - 0.5) * 0.1
 
 
@@ -80,3 +87,13 @@ def test_cloth_char_binding_max_distance():
     verts, normals = [(0.13, 0.03, 0.62)], [(1, 0, 0)]
     assert not bind(verts, normals)[2]
     assert len(bind(verts, normals, max_distance=0.02)[2]) == 1
+
+
+def test_cloth_char_binding_normal_faces_same_way_as_vertex():
+    # Same positions with opposite normals, like both sides of a hair card. Neither may depend on where the origin is
+    verts = [(0.11, 0.03, 0.62), (0.11, 0.03, 0.62), (0.09, 0.03, 0.68), (0.09, 0.03, 0.68)]
+    normals = [(1, 0, 0), (-1, 0, 0), (0.1, -0.9, 0), (-0.1, -0.9, 0)]
+    weights, indices, errors = bind(verts, normals)
+    assert not errors
+    assert (np.sum(decode_normals(indices) * normals, axis=1) > 0.0).all()
+    assert_allclose(decode(weights, indices), verts, atol=1e-4)

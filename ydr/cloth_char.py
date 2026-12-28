@@ -433,18 +433,8 @@ def cloth_char_get_mesh_to_cloth_bindings(
     cloth_tris = np.array(cloth_indices).reshape((-1, 3))
     cloth_tris_verts = cloth_verts[cloth_tris]
     cloth_tris_normals = tris_normals(cloth_tris_verts)
-    cloth_tris_normals_neg = -cloth_tris_normals
     cloth_tris_areas = tris_areas(cloth_tris_verts)
     cloth_tris_v0, cloth_tris_v1, cloth_tris_v2 = cloth_tris_verts[:, 0], cloth_tris_verts[:, 1], cloth_tris_verts[:, 2]
-
-    # Compute the dot product to determine which verts are facing inside or outside by comparing the normals and the
-    # direction to the origin (0,0). Flattened to 2D on the XY plane (ignore Z) to reduce issues with the angled cloth
-    # or cloth far from the origin (i.e. face bandanas). Most cloths wrap the ped model around the Z axis (i.e. vertical
-    # tube), so when the verts are flattened it will be kind of a circle around the origin. This probably won't work
-    # well if the cloth is placed more like a horizontal tube (on an animal maybe?). Will need more complex logic or
-    # some user input to handle that, we ignore it for now.
-    mesh_binded_dot_product = np.sum(mesh_binded_verts_normals[:, :2] * -mesh_binded_verts[:, :2], axis=1)
-    mesh_binded_verts_facing_inside = mesh_binded_dot_product > 0.0
 
     ind_arr = np.empty((num_binded_verts, 4), dtype=np.uint32)
     weights_arr = np.empty((num_binded_verts, 4), dtype=np.float32)
@@ -452,28 +442,17 @@ def cloth_char_get_mesh_to_cloth_bindings(
     # Bind each mesh vertex to a cloth triangle
     for mesh_vert_idx in range(num_binded_verts):
         mesh_vert = mesh_binded_verts[mesh_vert_idx]
-        mesh_vert_facing_inside = mesh_binded_verts_facing_inside[mesh_vert_idx]
-
-        if mesh_vert_facing_inside:
-            # Flip winding order
-            this_cloth_tris_normals = cloth_tris_normals_neg
-            this_cloth_tris_v0 = cloth_tris_v1
-            this_cloth_tris_v1 = cloth_tris_v0
-        else:
-            this_cloth_tris_normals = cloth_tris_normals
-            this_cloth_tris_v0 = cloth_tris_v0
-            this_cloth_tris_v1 = cloth_tris_v1
 
         # Calculate the distance from the mesh vertex to every cloth triangle plane
-        distance_to_tris = distance_signed_point_to_planes(mesh_vert, this_cloth_tris_v0, this_cloth_tris_normals)
+        distance_to_tris = distance_signed_point_to_planes(mesh_vert, cloth_tris_v0, cloth_tris_normals)
 
         # Project the mesh vertex onto every cloth triangle plane
-        projected_to_tris = mesh_vert - this_cloth_tris_normals * distance_to_tris[:, np.newaxis]
+        projected_to_tris = mesh_vert - cloth_tris_normals * distance_to_tris[:, np.newaxis]
 
         # Calculate the barycentric coordinates of each projected vertex
-        tris_areas0 = tris_areas_from_verts(this_cloth_tris_v1, cloth_tris_v2, projected_to_tris)
-        tris_areas1 = tris_areas_from_verts(cloth_tris_v2, this_cloth_tris_v0, projected_to_tris)
-        tris_areas2 = tris_areas_from_verts(this_cloth_tris_v0, this_cloth_tris_v1, projected_to_tris)
+        tris_areas0 = tris_areas_from_verts(cloth_tris_v1, cloth_tris_v2, projected_to_tris)
+        tris_areas1 = tris_areas_from_verts(cloth_tris_v2, cloth_tris_v0, projected_to_tris)
+        tris_areas2 = tris_areas_from_verts(cloth_tris_v0, cloth_tris_v1, projected_to_tris)
 
         tris_w0 = tris_areas0 / cloth_tris_areas
         tris_w1 = tris_areas1 / cloth_tris_areas
@@ -502,19 +481,19 @@ def cloth_char_get_mesh_to_cloth_bindings(
             # The vertex projects outside every nearby triangle. This happens just past the border of the cloth and
             # over the outside of a fold, so bind to the closest point of the closest triangle instead
             closest_weights = closest_point_on_tris_barycentric(
-                mesh_vert, this_cloth_tris_v0, this_cloth_tris_v1, cloth_tris_v2
+                mesh_vert, cloth_tris_v0, cloth_tris_v1, cloth_tris_v2
             )
             closest_points = (
-                this_cloth_tris_v0 * closest_weights[:, 0:1] +
-                this_cloth_tris_v1 * closest_weights[:, 1:2] +
+                cloth_tris_v0 * closest_weights[:, 0:1] +
+                cloth_tris_v1 * closest_weights[:, 1:2] +
                 cloth_tris_v2 * closest_weights[:, 2:3]
             )
             closest_offsets = mesh_vert - closest_points
             closest_distances = np.linalg.norm(closest_offsets, axis=1)
             # Only the offset along the normal can be stored. Triangles sharing an edge or vertex are all equally close,
             # so prefer the one that loses the least
-            normal_offsets = np.sum(closest_offsets * this_cloth_tris_normals, axis=1)
-            lost_offsets = np.linalg.norm(closest_offsets - this_cloth_tris_normals * normal_offsets[:, np.newaxis], axis=1)
+            normal_offsets = np.sum(closest_offsets * cloth_tris_normals, axis=1)
+            lost_offsets = np.linalg.norm(closest_offsets - cloth_tris_normals * normal_offsets[:, np.newaxis], axis=1)
             bind_tri_index = np.argmin(closest_distances + lost_offsets)
             w0, w1, w2 = closest_weights[bind_tri_index]
             d = normal_offsets[bind_tri_index]
@@ -530,9 +509,14 @@ def cloth_char_get_mesh_to_cloth_bindings(
 
         b0, b1, b2 = cloth_tris[bind_tri_index]
 
-        if mesh_vert_facing_inside:
-            # Flip winding order
-            b1, b0 = b0, b1
+        # The shader lights the vertex with the normal of its cloth triangle, not with its own normal. The winding order
+        # sets the direction of that normal, so use the one that faces the same way as the vertex. It points opposite to
+        # `cloth_tris_normals`
+        if np.dot(mesh_binded_verts_normals[mesh_vert_idx], cloth_tris_normals[bind_tri_index]) > 0.0:
+            # Flip winding order. The offset along the normal changes sign with it
+            b0, b1 = b1, b0
+            w0, w1 = w1, w0
+            d = -d
 
         ind_arr[mesh_vert_idx, 0] = b1
         ind_arr[mesh_vert_idx, 1] = b0
