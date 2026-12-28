@@ -103,6 +103,17 @@ class CharClothProperties(bpy.types.PropertyGroup):
     pin_radius_scale: FloatProperty(name="Pin Radius Scale", default=1.0)
     pin_radius_threshold: FloatProperty(name="Pin Radius Threshold", default=0.04)
     wind_scale: FloatProperty(name="Wind Scale", default=1.0)
+    binding_distance: FloatProperty(
+        name="Binding Distance",
+        description=(
+            "Maximum distance from a drawable mesh vertex to a cloth mesh triangle for the vertex to be bound to it. "
+            "Vertices with no cloth triangle within this distance are reported as binding errors. Increase it if the "
+            "drawable mesh sits further away from the cloth mesh, decrease it if vertices are binding to the wrong "
+            "side of the cloth"
+        ),
+        subtype="DISTANCE",
+        min=0.001, max=1.0, default=0.05, precision=3, step=1
+    )
 
 
 class DrawableProperties(bpy.types.PropertyGroup):
@@ -817,6 +828,14 @@ def register():
         name=ClothAttr.FORCE_TRANSFORM.label, description=ClothAttr.FORCE_TRANSFORM.description,
         min=0, max=2, default=ClothAttr.FORCE_TRANSFORM.default_value
     )
+    bpy.types.WindowManager.sz_ui_cloth_edge_compression_visualize = bpy.props.BoolProperty(
+        name="Show Edge Compression", description="Display the cloth edge compression values on the 3D Viewport",
+        default=False
+    )
+    bpy.types.WindowManager.sz_ui_cloth_edge_compression = bpy.props.FloatProperty(
+        name=ClothAttr.EDGE_COMPRESSION.label, description=ClothAttr.EDGE_COMPRESSION.description,
+        min=0.0, max=1.0, default=ClothAttr.EDGE_COMPRESSION.default_value
+    )
     bpy.types.WindowManager.sz_ui_cloth_diag_material_errors_visualize = bpy.props.BoolProperty(
         name="Show Material Errors",
         description="Display faces that have a non-cloth material on the 3D Viewport",
@@ -881,6 +900,8 @@ def unregister():
     del bpy.types.WindowManager.sz_ui_cloth_pin_radius_visualize
     del bpy.types.WindowManager.sz_ui_cloth_force_transform
     del bpy.types.WindowManager.sz_ui_cloth_force_transform_visualize
+    del bpy.types.WindowManager.sz_ui_cloth_edge_compression
+    del bpy.types.WindowManager.sz_ui_cloth_edge_compression_visualize
     del bpy.types.WindowManager.sz_ui_cloth_diag_material_errors_visualize
     del bpy.types.WindowManager.sz_ui_cloth_diag_binding_errors_visualize
     # del bpy.types.WindowManager.sz_ui_cloth_diag_bindings_visualize

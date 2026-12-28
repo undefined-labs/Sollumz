@@ -430,7 +430,8 @@ class VertexBufferBuilder:
             cloth_bind_verts_normal = mesh_verts_normal.reshape((num_verts, 3))[cloth_bind_verts_mask]
 
             cloth_bind_weights_arr, cloth_bind_ind_arr, cloth_bind_errors = cloth_char_get_mesh_to_cloth_bindings(
-                self._char_cloth, cloth_bind_verts_pos, cloth_bind_verts_normal
+                self._char_cloth, cloth_bind_verts_pos, cloth_bind_verts_normal,
+                cloth_export_context().binding_distance
             )
 
             if cloth_bind_errors:

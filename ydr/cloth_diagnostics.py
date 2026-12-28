@@ -194,12 +194,16 @@ class ClothExportContext:
         self.root_obj_name = root_obj.name
         self._diagnostics: dict[str, ClothDiagnostics] = _ClothDiagnosticsDict(self.root_obj_name)
         self._current_diagnostics: ClothDiagnostics | None = None
+        # Binding distance from the cloth properties of the current drawable. Needed by the vertex buffer builder, which
+        # doesn't receive the Blender drawable
+        self.binding_distance: float | None = None
 
     @contextmanager
     def enter_drawable_context(self, drawable_obj: Object) -> Iterator[ClothDiagnostics]:
         if self._current_diagnostics is not None:
             raise Exception("Not in cloth drawable context!")
         self._current_diagnostics = self._diagnostics[drawable_obj.name]
+        self.binding_distance = drawable_obj.drawable_properties.char_cloth.binding_distance
         try:
             yield self._current_diagnostics
         finally:
@@ -208,6 +212,7 @@ class ClothExportContext:
             if self._current_diagnostics.mesh_binding_errors:
                 bpy.context.window_manager.sz_ui_cloth_diag_binding_errors_visualize = True
             self._current_diagnostics = None
+            self.binding_distance = None
 
     @property
     def diagnostics(self) -> ClothDiagnostics:

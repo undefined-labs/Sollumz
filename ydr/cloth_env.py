@@ -173,7 +173,12 @@ def _cloth_env_export(frag_obj: Object, cloth_obj: Object, drawable: AssetFragDr
         )
         return None
 
-    from .cloth import mesh_get_cloth_attribute_values, mesh_has_cloth_attribute, ClothAttr
+    from .cloth import (
+        mesh_get_cloth_attribute_values,
+        mesh_get_cloth_edge_compression_map,
+        mesh_has_cloth_attribute,
+        ClothAttr,
+    )
 
     cloth_obj_eval = get_evaluated_obj(cloth_obj)
     cloth_mesh = cloth_obj_eval.to_mesh()
@@ -221,15 +226,18 @@ def _cloth_env_export(frag_obj: Object, cloth_obj: Object, drawable: AssetFragDr
 
             cloth_pin_index += 1
 
+    edge_compression = mesh_get_cloth_edge_compression_map(cloth_mesh)
+
     def _create_verlet_edge(mesh_v0: int, mesh_v1: int) -> VerletClothEdge:
         vertex0 = mesh_to_cloth_vertex_map[mesh_v0]
         vertex1 = mesh_to_cloth_vertex_map[mesh_v1]
+        edge_key = (mesh_v0, mesh_v1) if mesh_v0 < mesh_v1 else (mesh_v1, mesh_v0)
         return VerletClothEdge(
             vertex0=vertex0,
             vertex1=vertex1,
             length_sqr=Vector(vertices[vertex0] - vertices[vertex1]).length_squared,
             weight0=0.0 if pinned[mesh_v0] else 1.0 if pinned[mesh_v1] else 0.5,
-            compression_weight=0.25,
+            compression_weight=edge_compression.get(edge_key, ClothAttr.EDGE_COMPRESSION.default_value),
         )
 
     triangles = cloth_mesh.loop_triangles

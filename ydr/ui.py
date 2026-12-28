@@ -166,6 +166,7 @@ class SOLLUMZ_PT_CHAR_CLOTH_PANEL(bpy.types.Panel):
         col.active = has_cloth
         col.prop(cloth_props, "weight")
         col.prop(cloth_props, "num_pin_radius_sets")
+        col.prop(cloth_props, "binding_distance")
         # These properties seem to be overwritten at runtime, so they won't have any effect
         # col.prop(cloth_props, "pin_radius_scale")
         # col.prop(cloth_props, "pin_radius_threshold")
@@ -1090,6 +1091,15 @@ class SOLLUMZ_PT_CLOTH_TOOLS_PANEL(bpy.types.Panel):
         op = row.operator(cloth_ops.SOLLUMZ_OT_cloth_set_force_transform.bl_idname, text="Set")
         op.value = wm.sz_ui_cloth_force_transform
         row.prop(wm, "sz_ui_cloth_force_transform", text="")
+
+        row = layout.row(align=True)
+        row.label(text=ClothAttr.EDGE_COMPRESSION.label)
+        _visible_icon_prop(row, wm, "sz_ui_cloth_edge_compression_visualize")
+
+        row = layout.row(align=True)
+        op = row.operator(cloth_ops.SOLLUMZ_OT_cloth_set_edge_compression.bl_idname, text="Set")
+        op.value = wm.sz_ui_cloth_edge_compression
+        row.prop(wm, "sz_ui_cloth_edge_compression", text="")
 
 
 class SOLLUMZ_PT_CLOTH_DIAGNOSTICS_PANEL(bpy.types.Panel):
